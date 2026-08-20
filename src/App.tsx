@@ -358,6 +358,56 @@ function App() {
     }
   }
 
+  const handleCheckout = async () => {
+    const token = getToken()
+
+    if (!token) {
+      openLogin()
+      return
+    }
+
+    setCartError('')
+
+    try {
+      const response = await fetch(
+        `${API_URL}/v1/order`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      )
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(
+          result?.message ||
+            result?.error?.message ||
+            'Sipariş oluşturulamadı.',
+        )
+      }
+
+      const order = result?.data ?? result
+
+      setCart(null)
+      setShowCart(false)
+
+      alert(
+        `Sipariş başarıyla oluşturuldu. Sipariş No: ${
+          order?.id ?? '-'
+        }`,
+      )
+    } catch (err) {
+      if (err instanceof Error) {
+        alert(err.message)
+      } else {
+        alert('Sipariş oluşturulamadı.')
+      }
+    }
+  }
+
   const cartItems = cart?.items ?? []
 
   const cartTotal = cartItems.reduce(
@@ -386,9 +436,7 @@ function App() {
         </nav>
 
         <div className="nav-actions">
-          <button
-            onClick={openLogin}
-          >
+          <button onClick={openLogin}>
             Giriş Yap
           </button>
 
@@ -656,6 +704,7 @@ function App() {
                 <span className="login-label">
                   PROFESOR
                 </span>
+
                 <h2>Sepetim</h2>
               </div>
 
@@ -685,6 +734,7 @@ function App() {
               cartItems.length === 0 && (
                 <div className="empty-cart">
                   <h3>Sepetin boş</h3>
+
                   <p>
                     Beğendiğin ürünleri sepete
                     ekleyebilirsin.
@@ -776,6 +826,7 @@ function App() {
                   <button
                     type="button"
                     className="checkout-button"
+                    onClick={handleCheckout}
                   >
                     Siparişe Geç
                   </button>
