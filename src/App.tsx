@@ -27,7 +27,59 @@ type Cart = {
   items: CartItem[]
 }
 
+type OrderItem = {
+  id: number
+  quantity: number
+  price: number
+  product: Product
+}
+
+type Order = {
+  id: number
+  totalPrice: number
+  status: string
+  createdAt: string
+  items: OrderItem[]
+}
+
 const API_URL = 'http://localhost:3000'
+
+const formatPrice = (price: number | string) => {
+  return `${Number(price).toLocaleString('tr-TR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} ₺`
+}
+
+const formatOrderDate = (date: string) => {
+  return new Date(date).toLocaleString('tr-TR', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+const getOrderStatusLabel = (status: string) => {
+  const statuses: Record<string, string> = {
+    pending: 'Beklemede',
+    confirmed: 'Onaylandı',
+    processing: 'Hazırlanıyor',
+    shipped: 'Kargoya Verildi',
+    delivered: 'Teslim Edildi',
+    cancelled: 'İptal Edildi',
+    canceled: 'İptal Edildi',
+  }
+
+  return statuses[status.toLowerCase()] ?? status
+}
+
+const getOrderStatusClass = (status: string) => {
+  return `order-status status-${status
+    .toLowerCase()
+    .replace(/\s+/g, '-')}`
+}
 
 function App() {
   const [products, setProducts] = useState<Product[]>([])
@@ -44,6 +96,11 @@ function App() {
   const [cart, setCart] = useState<Cart | null>(null)
   const [cartLoading, setCartLoading] = useState(false)
   const [cartError, setCartError] = useState('')
+
+  const [showOrders, setShowOrders] = useState(false)
+  const [orders, setOrders] = useState<Order[]>([])
+  const [ordersLoading, setOrdersLoading] = useState(false)
+  const [ordersError, setOrdersError] = useState('')
 
   useEffect(() => {
     fetch(`${API_URL}/v1/products`)
@@ -366,8 +423,6 @@ function App() {
       return
     }
 
-    setCartError('')
-
     try {
       const response = await fetch(
         `${API_URL}/v1/order`,
@@ -408,6 +463,52 @@ function App() {
     }
   }
 
+  const loadOrders = async () => {
+    const token = getToken()
+
+    if (!token) {
+      openLogin()
+      return
+    }
+
+    setOrdersLoading(true)
+    setOrdersError('')
+
+    try {
+      const response = await fetch(
+        `${API_URL}/v1/order`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      )
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(
+          result?.message ||
+            result?.error?.message ||
+            'Siparişler alınamadı.',
+        )
+      }
+
+      setOrders(result?.data ?? result)
+      setShowOrders(true)
+    } catch (err) {
+      if (err instanceof Error) {
+        setOrdersError(err.message)
+      } else {
+        setOrdersError(
+          'Siparişler alınamadı.',
+        )
+      }
+    } finally {
+      setOrdersLoading(false)
+    }
+  }
+
   const cartItems = cart?.items ?? []
 
   const cartTotal = cartItems.reduce(
@@ -431,7 +532,21 @@ function App() {
 
         <nav>
           <a href="#products">Ürünler</a>
-          <a href="#categories">Kategoriler</a>
+
+          <a href="#categories">
+            Kategoriler
+          </a>
+
+          <a
+            href="#orders"
+            onClick={(event) => {
+              event.preventDefault()
+              loadOrders()
+            }}
+          >
+            Siparişlerim
+          </a>
+
           <a href="#about">Hakkımızda</a>
         </nav>
 
@@ -540,7 +655,7 @@ function App() {
                   <p>{product.description}</p>
 
                   <strong>
-                    {product.price} ₺
+                    {formatPrice(product.price)}
                   </strong>
 
                   {product.category && (
@@ -768,7 +883,9 @@ function App() {
                           </h3>
 
                           <strong>
-                            {item.product.price} ₺
+                            {formatPrice(
+                              item.product.price,
+                            )}
                           </strong>
 
                           <div className="quantity-controls">
@@ -819,7 +936,7 @@ function App() {
                     <span>Toplam</span>
 
                     <strong>
-                      {cartTotal.toFixed(2)} ₺
+                      {formatPrice(cartTotal)}
                     </strong>
                   </div>
 
@@ -831,6 +948,143 @@ function App() {
                     Siparişe Geç
                   </button>
                 </>
+              )}
+          </aside>
+        </div>
+      )}
+
+      {showOrders && (
+        <div
+          className="cart-overlay"
+          onClick={() =>
+            setShowOrders(false)
+          }
+        >
+          <aside
+            className="cart-panel orders-panel"
+            onClick={(event) =>
+              event.stopPropagation()
+            }
+          >
+            <div className="cart-header">
+              <div>
+                <span className="login-label">
+                  PROFESOR
+                </span>
+
+                <h2>Siparişlerim</h2>
+              </div>
+
+              <button
+                type="button"
+                className="login-close"
+                onClick={() =>
+                  setShowOrders(false)
+                }
+              >
+                ×
+              </button>
+            </div>
+
+            {ordersLoading && (
+              <p>Siparişler yükleniyor...</p>
+            )}
+
+            {ordersError && (
+              <p className="login-error">
+                {ordersError}
+              </p>
+            )}
+
+            {!ordersLoading &&
+              !ordersError &&
+              orders.length === 0 && (
+                <div className="empty-cart">
+                  <h3>Henüz siparişin yok</h3>
+
+                  <p>
+                    Verdiğin siparişler burada
+                    görünecek.
+                  </p>
+                </div>
+              )}
+
+            {!ordersLoading &&
+              !ordersError &&
+              orders.length > 0 && (
+                <div className="orders-list">
+                  {orders.map((order) => (
+                    <div
+                      className="order-card"
+                      key={order.id}
+                    >
+                      <div className="order-card-header">
+                        <div>
+                          <span className="order-number">
+                            Sipariş #{order.id}
+                          </span>
+
+                          <small>
+                            {formatOrderDate(
+                              order.createdAt,
+                            )}
+                          </small>
+                        </div>
+
+                        <span
+                          className={getOrderStatusClass(
+                            order.status,
+                          )}
+                        >
+                          {getOrderStatusLabel(
+                            order.status,
+                          )}
+                        </span>
+                      </div>
+
+                      <div className="order-items">
+                        {order.items.map(
+                          (item) => (
+                            <div
+                              className="order-item"
+                              key={item.id}
+                            >
+                              <div>
+                                <strong>
+                                  {item.product.name}
+                                </strong>
+
+                                <small>
+                                  {item.quantity} adet ×{' '}
+                                  {formatPrice(
+                                    item.price,
+                                  )}
+                                </small>
+                              </div>
+
+                              <strong>
+                                {formatPrice(
+                                  Number(item.price) *
+                                    item.quantity,
+                                )}
+                              </strong>
+                            </div>
+                          ),
+                        )}
+                      </div>
+
+                      <div className="order-total">
+                        <span>Sipariş toplamı</span>
+
+                        <strong>
+                          {formatPrice(
+                            order.totalPrice,
+                          )}
+                        </strong>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
           </aside>
         </div>
