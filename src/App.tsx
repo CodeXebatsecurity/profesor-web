@@ -15,6 +15,18 @@ type Product = {
   }
 }
 
+type CartItem = {
+  id: number
+  quantity: number
+  product: Product
+}
+
+type Cart = {
+  id: number
+  isActive: boolean
+  items: CartItem[]
+}
+
 const API_URL = 'http://localhost:3000'
 
 function App() {
@@ -27,6 +39,11 @@ function App() {
   const [password, setPassword] = useState('')
   const [loginError, setLoginError] = useState('')
   const [loginLoading, setLoginLoading] = useState(false)
+
+  const [showCart, setShowCart] = useState(false)
+  const [cart, setCart] = useState<Cart | null>(null)
+  const [cartLoading, setCartLoading] = useState(false)
+  const [cartError, setCartError] = useState('')
 
   useEffect(() => {
     fetch(`${API_URL}/v1/products`)
@@ -47,6 +64,15 @@ function App() {
         setLoading(false)
       })
   }, [])
+
+  const getToken = () => {
+    return localStorage.getItem('accessToken')
+  }
+
+  const openLogin = () => {
+    setLoginError('')
+    setShowLogin(true)
+  }
 
   const handleLogin = async (
     event: React.FormEvent<HTMLFormElement>,
@@ -114,17 +140,61 @@ function App() {
     }
   }
 
+  const loadCart = async () => {
+    const token = getToken()
+
+    if (!token) {
+      openLogin()
+      return
+    }
+
+    setCartLoading(true)
+    setCartError('')
+
+    try {
+      const response = await fetch(
+        `${API_URL}/v1/cart`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      )
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(
+          result?.message ||
+            result?.error?.message ||
+            'Sepet alınamadı.',
+        )
+      }
+
+      setCart(result.data ?? result)
+      setShowCart(true)
+    } catch (err) {
+      if (err instanceof Error) {
+        setCartError(err.message)
+      } else {
+        setCartError('Sepet alınamadı.')
+      }
+    } finally {
+      setCartLoading(false)
+    }
+  }
+
+  const handleCartClick = () => {
+    loadCart()
+  }
+
   const handleAddToCart = async (
     productId: number,
   ) => {
-    const token =
-      localStorage.getItem('accessToken')
+    const token = getToken()
 
     if (!token) {
-      setLoginError(
-        'Sepete eklemek için önce giriş yapmalısın.',
-      )
-      setShowLogin(true)
+      openLogin()
       return
     }
 
@@ -150,6 +220,10 @@ function App() {
       }
 
       alert('Ürün sepete eklendi.')
+
+      if (showCart) {
+        await loadCart()
+      }
     } catch (err) {
       if (err instanceof Error) {
         alert(err.message)
@@ -158,6 +232,147 @@ function App() {
       }
     }
   }
+
+  const handleIncrease = async (
+    productId: number,
+  ) => {
+    const token = getToken()
+
+    if (!token) {
+      openLogin()
+      return
+    }
+
+    try {
+      const response = await fetch(
+        `${API_URL}/v1/cart/increase/${productId}`,
+        {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      )
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(
+          result?.message ||
+            result?.error?.message ||
+            'Adet artırılamadı.',
+        )
+      }
+
+      await loadCart()
+    } catch (err) {
+      if (err instanceof Error) {
+        setCartError(err.message)
+      } else {
+        setCartError('Adet artırılamadı.')
+      }
+    }
+  }
+
+  const handleDecrease = async (
+    productId: number,
+  ) => {
+    const token = getToken()
+
+    if (!token) {
+      openLogin()
+      return
+    }
+
+    try {
+      const response = await fetch(
+        `${API_URL}/v1/cart/decrease/${productId}`,
+        {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      )
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(
+          result?.message ||
+            result?.error?.message ||
+            'Adet azaltılamadı.',
+        )
+      }
+
+      await loadCart()
+    } catch (err) {
+      if (err instanceof Error) {
+        setCartError(err.message)
+      } else {
+        setCartError('Adet azaltılamadı.')
+      }
+    }
+  }
+
+  const handleRemove = async (
+    productId: number,
+  ) => {
+    const token = getToken()
+
+    if (!token) {
+      openLogin()
+      return
+    }
+
+    try {
+      const response = await fetch(
+        `${API_URL}/v1/cart/remove/${productId}`,
+        {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      )
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(
+          result?.message ||
+            result?.error?.message ||
+            'Ürün sepetten çıkarılamadı.',
+        )
+      }
+
+      await loadCart()
+    } catch (err) {
+      if (err instanceof Error) {
+        setCartError(err.message)
+      } else {
+        setCartError(
+          'Ürün sepetten çıkarılamadı.',
+        )
+      }
+    }
+  }
+
+  const cartItems = cart?.items ?? []
+
+  const cartTotal = cartItems.reduce(
+    (total, item) =>
+      total +
+      Number(item.product.price) *
+        item.quantity,
+    0,
+  )
+
+  const cartItemCount = cartItems.reduce(
+    (total, item) =>
+      total + item.quantity,
+    0,
+  )
 
   return (
     <div className="app">
@@ -172,16 +387,19 @@ function App() {
 
         <div className="nav-actions">
           <button
-            onClick={() => {
-              setLoginError('')
-              setShowLogin(true)
-            }}
+            onClick={openLogin}
           >
             Giriş Yap
           </button>
 
-          <button className="cart-button">
+          <button
+            className="cart-button"
+            onClick={handleCartClick}
+          >
             Sepet
+            {cartItemCount > 0
+              ? ` (${cartItemCount})`
+              : ''}
           </button>
         </div>
       </header>
@@ -417,6 +635,153 @@ function App() {
               </button>
             </form>
           </div>
+        </div>
+      )}
+
+      {showCart && (
+        <div
+          className="cart-overlay"
+          onClick={() =>
+            setShowCart(false)
+          }
+        >
+          <aside
+            className="cart-panel"
+            onClick={(event) =>
+              event.stopPropagation()
+            }
+          >
+            <div className="cart-header">
+              <div>
+                <span className="login-label">
+                  PROFESOR
+                </span>
+                <h2>Sepetim</h2>
+              </div>
+
+              <button
+                type="button"
+                className="login-close"
+                onClick={() =>
+                  setShowCart(false)
+                }
+              >
+                ×
+              </button>
+            </div>
+
+            {cartLoading && (
+              <p>Sepet yükleniyor...</p>
+            )}
+
+            {cartError && (
+              <p className="login-error">
+                {cartError}
+              </p>
+            )}
+
+            {!cartLoading &&
+              !cartError &&
+              cartItems.length === 0 && (
+                <div className="empty-cart">
+                  <h3>Sepetin boş</h3>
+                  <p>
+                    Beğendiğin ürünleri sepete
+                    ekleyebilirsin.
+                  </p>
+                </div>
+              )}
+
+            {!cartLoading &&
+              cartItems.length > 0 && (
+                <>
+                  <div className="cart-items">
+                    {cartItems.map((item) => (
+                      <div
+                        className="cart-item"
+                        key={item.id}
+                      >
+                        <div className="cart-item-image">
+                          {item.product.imageUrl ? (
+                            <img
+                              src={`${API_URL}${item.product.imageUrl}`}
+                              alt={item.product.name}
+                            />
+                          ) : (
+                            <span>Yok</span>
+                          )}
+                        </div>
+
+                        <div className="cart-item-info">
+                          <h3>
+                            {item.product.name}
+                          </h3>
+
+                          <strong>
+                            {item.product.price} ₺
+                          </strong>
+
+                          <div className="quantity-controls">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleDecrease(
+                                  item.product.id,
+                                )
+                              }
+                            >
+                              −
+                            </button>
+
+                            <span>
+                              {item.quantity}
+                            </span>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleIncrease(
+                                  item.product.id,
+                                )
+                              }
+                            >
+                              +
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            className="remove-cart-item"
+                            onClick={() =>
+                              handleRemove(
+                                item.product.id,
+                              )
+                            }
+                          >
+                            Sepetten çıkar
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="cart-summary">
+                    <span>Toplam</span>
+
+                    <strong>
+                      {cartTotal.toFixed(2)} ₺
+                    </strong>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="checkout-button"
+                  >
+                    Siparişe Geç
+                  </button>
+                </>
+              )}
+          </aside>
         </div>
       )}
     </div>
