@@ -42,27 +42,34 @@ type Order = {
   items: OrderItem[]
 }
 
+type User = {
+  id: number
+  firstName: string
+  lastName: string
+  email: string
+  role: string
+  createdAt: string
+}
+
 const API_URL = 'http://localhost:3000'
 
-const formatPrice = (price: number | string) => {
-  return `${Number(price).toLocaleString('tr-TR', {
+const formatPrice = (price: number | string) =>
+  `${Number(price).toLocaleString('tr-TR', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })} ₺`
-}
 
-const formatOrderDate = (date: string) => {
-  return new Date(date).toLocaleString('tr-TR', {
+const formatOrderDate = (date: string) =>
+  new Date(date).toLocaleString('tr-TR', {
     day: '2-digit',
     month: 'long',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
   })
-}
 
 const getOrderStatusLabel = (status: string) => {
-  const statuses: Record<string, string> = {
+  const labels: Record<string, string> = {
     pending: 'Beklemede',
     confirmed: 'Onaylandı',
     processing: 'Hazırlanıyor',
@@ -72,13 +79,7 @@ const getOrderStatusLabel = (status: string) => {
     canceled: 'İptal Edildi',
   }
 
-  return statuses[status.toLowerCase()] ?? status
-}
-
-const getOrderStatusClass = (status: string) => {
-  return `order-status status-${status
-    .toLowerCase()
-    .replace(/\s+/g, '-')}`
+  return labels[status.toLowerCase()] ?? status
 }
 
 function App() {
@@ -86,19 +87,22 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
+  const [user, setUser] = useState<User | null>(null)
+  const [showUserMenu, setShowUserMenu] = useState(false)
+
   const [showLogin, setShowLogin] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loginError, setLoginError] = useState('')
   const [loginLoading, setLoginLoading] = useState(false)
 
-  const [showCart, setShowCart] = useState(false)
   const [cart, setCart] = useState<Cart | null>(null)
+  const [showCart, setShowCart] = useState(false)
   const [cartLoading, setCartLoading] = useState(false)
   const [cartError, setCartError] = useState('')
 
-  const [showOrders, setShowOrders] = useState(false)
   const [orders, setOrders] = useState<Order[]>([])
+  const [showOrders, setShowOrders] = useState(false)
   const [ordersLoading, setOrdersLoading] = useState(false)
   const [ordersError, setOrdersError] = useState('')
 
@@ -122,22 +126,57 @@ function App() {
       })
   }, [])
 
-  const getToken = () => {
-    return localStorage.getItem('accessToken')
+  const getToken = () =>
+    localStorage.getItem('accessToken')
+
+  const loadCurrentUser = async () => {
+    const token = getToken()
+
+    if (!token) {
+      setUser(null)
+      return
+    }
+
+    try {
+      const response = await fetch(
+        `${API_URL}/v1/users/me`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      )
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        localStorage.removeItem('accessToken')
+        setUser(null)
+        return
+      }
+
+      setUser(result.data)
+    } catch {
+      setUser(null)
+    }
   }
+
+  useEffect(() => {
+    loadCurrentUser()
+  }, [])
 
   const openLogin = () => {
     setLoginError('')
     setShowLogin(true)
+    setShowUserMenu(false)
   }
 
   const handleLogin = async (
     event: React.FormEvent<HTMLFormElement>,
   ) => {
     event.preventDefault()
-
-    setLoginError('')
     setLoginLoading(true)
+    setLoginError('')
 
     try {
       const response = await fetch(
@@ -164,37 +203,47 @@ function App() {
         )
       }
 
-      const token =
-        result?.data?.access_token ||
-        result?.data?.accessToken ||
-        result?.access_token ||
-        result?.accessToken
+      const token = result?.data?.access_token
 
       if (!token) {
         throw new Error(
-          'Sunucudan giriş anahtarı alınamadı.',
+          'Giriş anahtarı alınamadı.',
         )
       }
 
-      localStorage.setItem('accessToken', token)
+      localStorage.setItem(
+        'accessToken',
+        token,
+      )
 
       setShowLogin(false)
       setEmail('')
       setPassword('')
-      setLoginError('')
+
+      await loadCurrentUser()
 
       alert('Giriş başarılı.')
     } catch (err) {
-      if (err instanceof Error) {
-        setLoginError(err.message)
-      } else {
-        setLoginError(
-          'Giriş sırasında bir hata oluştu.',
-        )
-      }
+      setLoginError(
+        err instanceof Error
+          ? err.message
+          : 'Giriş yapılamadı.',
+      )
     } finally {
       setLoginLoading(false)
     }
+  }
+
+  const handleLogout = () => {
+    localStorage.removeItem('accessToken')
+    setUser(null)
+    setCart(null)
+    setOrders([])
+    setShowCart(false)
+    setShowOrders(false)
+    setShowUserMenu(false)
+
+    alert('Çıkış yapıldı.')
   }
 
   const loadCart = async () => {
@@ -231,18 +280,14 @@ function App() {
       setCart(result.data ?? result)
       setShowCart(true)
     } catch (err) {
-      if (err instanceof Error) {
-        setCartError(err.message)
-      } else {
-        setCartError('Sepet alınamadı.')
-      }
+      setCartError(
+        err instanceof Error
+          ? err.message
+          : 'Sepet alınamadı.',
+      )
     } finally {
       setCartLoading(false)
     }
-  }
-
-  const handleCartClick = () => {
-    loadCart()
   }
 
   const handleAddToCart = async (
@@ -282,16 +327,17 @@ function App() {
         await loadCart()
       }
     } catch (err) {
-      if (err instanceof Error) {
-        alert(err.message)
-      } else {
-        alert('Ürün sepete eklenemedi.')
-      }
+      alert(
+        err instanceof Error
+          ? err.message
+          : 'Ürün sepete eklenemedi.',
+      )
     }
   }
 
-  const handleIncrease = async (
+  const changeQuantity = async (
     productId: number,
+    action: 'increase' | 'decrease',
   ) => {
     const token = getToken()
 
@@ -302,7 +348,7 @@ function App() {
 
     try {
       const response = await fetch(
-        `${API_URL}/v1/cart/increase/${productId}`,
+        `${API_URL}/v1/cart/${action}/${productId}`,
         {
           method: 'PATCH',
           headers: {
@@ -317,58 +363,17 @@ function App() {
         throw new Error(
           result?.message ||
             result?.error?.message ||
-            'Adet artırılamadı.',
+            'Sepet güncellenemedi.',
         )
       }
 
       await loadCart()
     } catch (err) {
-      if (err instanceof Error) {
-        setCartError(err.message)
-      } else {
-        setCartError('Adet artırılamadı.')
-      }
-    }
-  }
-
-  const handleDecrease = async (
-    productId: number,
-  ) => {
-    const token = getToken()
-
-    if (!token) {
-      openLogin()
-      return
-    }
-
-    try {
-      const response = await fetch(
-        `${API_URL}/v1/cart/decrease/${productId}`,
-        {
-          method: 'PATCH',
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
+      setCartError(
+        err instanceof Error
+          ? err.message
+          : 'Sepet güncellenemedi.',
       )
-
-      const result = await response.json()
-
-      if (!response.ok) {
-        throw new Error(
-          result?.message ||
-            result?.error?.message ||
-            'Adet azaltılamadı.',
-        )
-      }
-
-      await loadCart()
-    } catch (err) {
-      if (err instanceof Error) {
-        setCartError(err.message)
-      } else {
-        setCartError('Adet azaltılamadı.')
-      }
     }
   }
 
@@ -405,13 +410,11 @@ function App() {
 
       await loadCart()
     } catch (err) {
-      if (err instanceof Error) {
-        setCartError(err.message)
-      } else {
-        setCartError(
-          'Ürün sepetten çıkarılamadı.',
-        )
-      }
+      setCartError(
+        err instanceof Error
+          ? err.message
+          : 'Ürün sepetten çıkarılamadı.',
+      )
     }
   }
 
@@ -455,11 +458,11 @@ function App() {
         }`,
       )
     } catch (err) {
-      if (err instanceof Error) {
-        alert(err.message)
-      } else {
-        alert('Sipariş oluşturulamadı.')
-      }
+      alert(
+        err instanceof Error
+          ? err.message
+          : 'Sipariş oluşturulamadı.',
+      )
     }
   }
 
@@ -494,16 +497,14 @@ function App() {
         )
       }
 
-      setOrders(result?.data ?? result)
+      setOrders(result.data ?? result)
       setShowOrders(true)
     } catch (err) {
-      if (err instanceof Error) {
-        setOrdersError(err.message)
-      } else {
-        setOrdersError(
-          'Siparişler alınamadı.',
-        )
-      }
+      setOrdersError(
+        err instanceof Error
+          ? err.message
+          : 'Siparişler alınamadı.',
+      )
     } finally {
       setOrdersLoading(false)
     }
@@ -551,13 +552,63 @@ function App() {
         </nav>
 
         <div className="nav-actions">
-          <button onClick={openLogin}>
-            Giriş Yap
-          </button>
+          {user ? (
+            <div className="user-menu-wrapper">
+              <button
+                type="button"
+                className="user-button"
+                onClick={() =>
+                  setShowUserMenu(
+                    !showUserMenu,
+                  )
+                }
+              >
+                <span className="user-avatar">
+                  {user.firstName
+                    .charAt(0)
+                    .toUpperCase()}
+                </span>
+
+                <span>
+                  {user.firstName}{' '}
+                  {user.lastName}
+                </span>
+              </button>
+
+              {showUserMenu && (
+                <div className="user-menu">
+                  <strong>
+                    {user.firstName}{' '}
+                    {user.lastName}
+                  </strong>
+
+                  <span>{user.email}</span>
+
+                  <small>
+                    {user.role === 'customer'
+                      ? 'Müşteri'
+                      : user.role}
+                  </small>
+
+                  <button
+                    type="button"
+                    className="logout-button"
+                    onClick={handleLogout}
+                  >
+                    Çıkış Yap
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <button onClick={openLogin}>
+              Giriş Yap
+            </button>
+          )}
 
           <button
             className="cart-button"
-            onClick={handleCartClick}
+            onClick={loadCart}
           >
             Sepet
             {cartItemCount > 0
@@ -588,26 +639,26 @@ function App() {
             <div className="hero-actions">
               <button
                 className="primary-button"
-                onClick={() => {
+                onClick={() =>
                   document
                     .getElementById('products')
                     ?.scrollIntoView({
                       behavior: 'smooth',
                     })
-                }}
+                }
               >
                 Ürünleri Keşfet
               </button>
 
               <button
                 className="secondary-button"
-                onClick={() => {
+                onClick={() =>
                   document
                     .getElementById('categories')
                     ?.scrollIntoView({
                       behavior: 'smooth',
                     })
-                }}
+                }
               >
                 Kategorilere Bak
               </button>
@@ -892,8 +943,9 @@ function App() {
                             <button
                               type="button"
                               onClick={() =>
-                                handleDecrease(
+                                changeQuantity(
                                   item.product.id,
+                                  'decrease',
                                 )
                               }
                             >
@@ -907,8 +959,9 @@ function App() {
                             <button
                               type="button"
                               onClick={() =>
-                                handleIncrease(
+                                changeQuantity(
                                   item.product.id,
+                                  'increase',
                                 )
                               }
                             >
@@ -1031,11 +1084,7 @@ function App() {
                           </small>
                         </div>
 
-                        <span
-                          className={getOrderStatusClass(
-                            order.status,
-                          )}
-                        >
+                        <span className="order-status">
                           {getOrderStatusLabel(
                             order.status,
                           )}
@@ -1074,7 +1123,9 @@ function App() {
                       </div>
 
                       <div className="order-total">
-                        <span>Sipariş toplamı</span>
+                        <span>
+                          Sipariş toplamı
+                        </span>
 
                         <strong>
                           {formatPrice(
