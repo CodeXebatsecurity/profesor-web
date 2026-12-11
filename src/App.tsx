@@ -1,18 +1,18 @@
 import { useEffect, useState } from 'react'
+import { Storefront, type Category } from './Storefront'
+import { formatPrice } from './formatPrice'
+import { AdminPanel } from './AdminPanel'
 import './App.css'
+import './Storefront.css'
 
-type Product = {
+export type Product = {
   id: number
   name: string
   description: string
   price: string
   imageUrl: string | null
   isActive: boolean
-  category?: {
-    id: number
-    name: string
-    isActive: boolean
-  }
+  category?: Category | null
 }
 
 type CartItem = {
@@ -51,13 +51,16 @@ type User = {
   createdAt: string
 }
 
-const API_URL = 'http://localhost:3000'
+const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '')
 
-const formatPrice = (price: number | string) =>
-  `${Number(price).toLocaleString('tr-TR', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} ₺`
+const productImage = (path: string) => {
+  try {
+    const url = new URL(path, new URL(API_URL + '/', window.location.origin))
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : ''
+  } catch {
+    return ''
+  }
+}
 
 const formatOrderDate = (date: string) =>
   new Date(date).toLocaleString('tr-TR', {
@@ -74,6 +77,7 @@ const getOrderStatusLabel = (status: string) => {
     confirmed: 'Onaylandı',
     processing: 'Hazırlanıyor',
     shipped: 'Kargoya Verildi',
+    shipping: 'Kargoya Verildi',
     delivered: 'Teslim Edildi',
     cancelled: 'İptal Edildi',
     canceled: 'İptal Edildi',
@@ -83,7 +87,12 @@ const getOrderStatusLabel = (status: string) => {
 }
 
 function App() {
+  const [catalogRevision, setCatalogRevision] = useState(0)
+  const [showAdmin, setShowAdmin] = useState(false)
   const [products, setProducts] = useState<Product[]>([])
+  const [categories, setCategories] = useState<Category[] | null>(null)
+  const [bestsellers, setBestsellers] = useState<number[]>([])
+  const [trending, setTrending] = useState<number[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -91,6 +100,8 @@ function App() {
   const [showUserMenu, setShowUserMenu] = useState(false)
 
   const [showLogin, setShowLogin] = useState(false)
+  const [register, setRegister] = useState(false)
+  const [authNotice, setAuthNotice] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loginError, setLoginError] = useState('')
@@ -99,6 +110,9 @@ function App() {
   const [cart, setCart] = useState<Cart | null>(null)
   const [showCart, setShowCart] = useState(false)
   const [cartLoading, setCartLoading] = useState(false)
+  const [checkoutLoading, setCheckoutLoading] = useState(false)
+  const [deliveryRequired, setDeliveryRequired] = useState(false)
+  const [reviewingCheckout, setReviewingCheckout] = useState(false)
   const [cartError, setCartError] = useState('')
 
   const [orders, setOrders] = useState<Order[]>([])
@@ -107,24 +121,61 @@ function App() {
   const [ordersError, setOrdersError] = useState('')
 
   useEffect(() => {
-    fetch(`${API_URL}/v1/products`)
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error('Ürünler alınamadı')
-        }
-
-        return response.json()
-      })
+    const controller = new AbortController()
+    fetch(API_URL + '/v1/order/checkout-options', { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
       .then((result) => {
-        setProducts(result.data)
+        if (!controller.signal.aborted) setDeliveryRequired(result?.data?.deliveryRequired === true)
       })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const readCatalog = async <T,>(path: string): Promise<T[]> => {
+      const response = await fetch(API_URL + path, { signal: controller.signal })
+      if (!response.ok) throw new Error('Katalog yüklenemedi.')
+      const result = await response.json()
+      if (!Array.isArray(result.data)) throw new Error('Geçersiz katalog yanıtı.')
+      return result.data
+    }
+
+    const loadProducts = async () => {
+      const pageSize = 100
+      const catalog = new Map<number, Product>()
+      for (let page = 1; ; page += 1) {
+        const batch = await readCatalog<Product>(`/v1/products?page=${page}&limit=${pageSize}`)
+        for (const product of batch) catalog.set(product.id, product)
+        if (batch.length < pageSize) return [...catalog.values()]
+      }
+    }
+
+    setError('')
+    loadProducts()
+      .then((data) => { if (!controller.signal.aborted) setProducts(data) })
       .catch(() => {
-        setError('Ürünler yüklenirken bir hata oluştu.')
+        if (!controller.signal.aborted) setError('Ürünler yüklenirken bir hata oluştu.')
       })
       .finally(() => {
-        setLoading(false)
+        if (!controller.signal.aborted) setLoading(false)
       })
-  }, [])
+
+    readCatalog<Category>('/v1/categories')
+      .then((data) => { if (!controller.signal.aborted) setCategories(data) })
+      .catch(() => {
+        // Product categories remain available if the category endpoint fails.
+        if (!controller.signal.aborted) setCategories((current) => current ?? [])
+      })
+    const loadRanking = (path: string, setRanking: (ids: number[]) => void) => {
+      readCatalog<number>(path)
+        .then((ids) => { if (!controller.signal.aborted) setRanking(ids) })
+        .catch(() => { if (!controller.signal.aborted) setRanking([]) })
+    }
+    loadRanking('/v1/products/bestsellers', setBestsellers)
+    loadRanking('/v1/products/trending', setTrending)
+    return () => controller.abort()
+  }, [catalogRevision])
 
   const getToken = () =>
     localStorage.getItem('accessToken')
@@ -167,6 +218,8 @@ function App() {
 
   const openLogin = () => {
     setLoginError('')
+    setAuthNotice('')
+    setRegister(false)
     setShowLogin(true)
     setShowUserMenu(false)
   }
@@ -175,12 +228,14 @@ function App() {
     event: React.FormEvent<HTMLFormElement>,
   ) => {
     event.preventDefault()
+    const fields = new FormData(event.currentTarget)
     setLoginLoading(true)
     setLoginError('')
+    setAuthNotice('')
 
     try {
       const response = await fetch(
-        `${API_URL}/v1/auth/login`,
+        `${API_URL}/v1/auth/${register ? 'register' : 'login'}`,
         {
           method: 'POST',
           headers: {
@@ -189,6 +244,10 @@ function App() {
           body: JSON.stringify({
             email,
             password,
+            ...(register && {
+              firstName: String(fields.get('firstName')).trim(),
+              lastName: String(fields.get('lastName')).trim(),
+            }),
           }),
         },
       )
@@ -199,8 +258,15 @@ function App() {
         throw new Error(
           result?.message ||
             result?.error?.message ||
-            'Giriş yapılamadı.',
+            (register ? 'Kayıt oluşturulamadı.' : 'Giriş yapılamadı.'),
         )
+      }
+
+      if (register) {
+        setRegister(false)
+        setPassword('')
+        setAuthNotice('Hesabın oluşturuldu. Şimdi giriş yapabilirsin.')
+        return
       }
 
       const token = result?.data?.access_token
@@ -221,8 +287,6 @@ function App() {
       setPassword('')
 
       await loadCurrentUser()
-
-      alert('Giriş başarılı.')
     } catch (err) {
       setLoginError(
         err instanceof Error
@@ -242,11 +306,12 @@ function App() {
     setShowCart(false)
     setShowOrders(false)
     setShowUserMenu(false)
+    setShowAdmin(false)
 
     alert('Çıkış yapıldı.')
   }
 
-  const loadCart = async () => {
+  const loadCart = async (openPanel = true) => {
     const token = getToken()
 
     if (!token) {
@@ -254,6 +319,7 @@ function App() {
       return
     }
 
+    if (openPanel) setShowCart(true)
     setCartLoading(true)
     setCartError('')
 
@@ -278,7 +344,6 @@ function App() {
       }
 
       setCart(result.data ?? result)
-      setShowCart(true)
     } catch (err) {
       setCartError(
         err instanceof Error
@@ -323,9 +388,7 @@ function App() {
 
       alert('Ürün sepete eklendi.')
 
-      if (showCart) {
-        await loadCart()
-      }
+      await loadCart(false)
     } catch (err) {
       alert(
         err instanceof Error
@@ -418,7 +481,12 @@ function App() {
     }
   }
 
-  const handleCheckout = async () => {
+  const handleCheckout = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const delivery = deliveryRequired ? Object.fromEntries(
+      [...new FormData(event.currentTarget)].map(([key, value]) => [key, String(value).trim()]),
+    ) : undefined
+    if (checkoutLoading || !reviewingCheckout || !cartItems.length || hasUnavailableCartItem) return
     const token = getToken()
 
     if (!token) {
@@ -426,6 +494,8 @@ function App() {
       return
     }
 
+    setCheckoutLoading(true)
+    setCartError('')
     try {
       const response = await fetch(
         `${API_URL}/v1/order`,
@@ -433,13 +503,26 @@ function App() {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
           },
+          body: JSON.stringify({
+            items: cartItems.map((item) => ({
+              productId: item.product.id,
+              quantity: item.quantity,
+              unitPriceCents: Math.round(Number(item.product.price) * 100),
+            })),
+            delivery,
+          }),
         },
       )
 
       const result = await response.json()
 
       if (!response.ok) {
+        if (response.status === 409) {
+          await loadCart(false)
+          setReviewingCheckout(false)
+        }
         throw new Error(
           result?.message ||
             result?.error?.message ||
@@ -450,6 +533,7 @@ function App() {
       const order = result?.data ?? result
 
       setCart(null)
+      setReviewingCheckout(false)
       setShowCart(false)
 
       alert(
@@ -458,11 +542,9 @@ function App() {
         }`,
       )
     } catch (err) {
-      alert(
-        err instanceof Error
-          ? err.message
-          : 'Sipariş oluşturulamadı.',
-      )
+      setCartError(err instanceof Error ? err.message : 'Sipariş oluşturulamadı.')
+    } finally {
+      setCheckoutLoading(false)
     }
   }
 
@@ -474,6 +556,7 @@ function App() {
       return
     }
 
+    setShowOrders(true)
     setOrdersLoading(true)
     setOrdersError('')
 
@@ -498,7 +581,6 @@ function App() {
       }
 
       setOrders(result.data ?? result)
-      setShowOrders(true)
     } catch (err) {
       setOrdersError(
         err instanceof Error
@@ -511,6 +593,7 @@ function App() {
   }
 
   const cartItems = cart?.items ?? []
+  const hasUnavailableCartItem = cartItems.some((item) => item.product.isActive === false)
 
   const cartTotal = cartItems.reduce(
     (total, item) =>
@@ -526,246 +609,48 @@ function App() {
     0,
   )
 
+  const adminToken = showAdmin && user?.role === 'admin' ? getToken() : null
+  if (adminToken) {
+    return <div className="app"><AdminPanel
+      apiUrl={API_URL}
+      token={adminToken}
+      deliveryEnabled={deliveryRequired}
+      products={products}
+      categories={categories ?? []}
+      onClose={() => setShowAdmin(false)}
+      onCatalogChange={() => setCatalogRevision((revision) => revision + 1)}
+    /></div>
+  }
+
   return (
     <div className="app">
-      <header className="navbar">
-        <div className="logo">PROFESOR</div>
-
-        <nav>
-          <a href="#products">Ürünler</a>
-
-          <a href="#categories">
-            Kategoriler
-          </a>
-
-          <a
-            href="#orders"
-            onClick={(event) => {
-              event.preventDefault()
-              loadOrders()
-            }}
-          >
-            Siparişlerim
-          </a>
-
-          <a href="#about">Hakkımızda</a>
-        </nav>
-
-        <div className="nav-actions">
-          {user ? (
-            <div className="user-menu-wrapper">
-              <button
-                type="button"
-                className="user-button"
-                onClick={() =>
-                  setShowUserMenu(
-                    !showUserMenu,
-                  )
-                }
-              >
-                <span className="user-avatar">
-                  {user.firstName
-                    .charAt(0)
-                    .toUpperCase()}
-                </span>
-
-                <span>
-                  {user.firstName}{' '}
-                  {user.lastName}
-                </span>
-              </button>
-
-              {showUserMenu && (
-                <div className="user-menu">
-                  <strong>
-                    {user.firstName}{' '}
-                    {user.lastName}
-                  </strong>
-
-                  <span>{user.email}</span>
-
-                  <small>
-                    {user.role === 'customer'
-                      ? 'Müşteri'
-                      : user.role}
-                  </small>
-
-                  <button
-                    type="button"
-                    className="logout-button"
-                    onClick={handleLogout}
-                  >
-                    Çıkış Yap
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : (
-            <button onClick={openLogin}>
-              Giriş Yap
-            </button>
-          )}
-
-          <button
-            className="cart-button"
-            onClick={loadCart}
-          >
-            Sepet
-            {cartItemCount > 0
-              ? ` (${cartItemCount})`
-              : ''}
-          </button>
-        </div>
-      </header>
-
-      <main>
-        <section className="hero-section">
-          <div className="hero-content">
-            <span className="hero-badge">
-              PROFESOR STORE
-            </span>
-
-            <h1>
-              Aradığın ürünler,
-              <br />
-              <span>tek yerde.</span>
-            </h1>
-
-            <p>
-              Kaliteli ürünleri keşfet, kategorilere
-              göz at ve alışverişini kolayca tamamla.
-            </p>
-
-            <div className="hero-actions">
-              <button
-                className="primary-button"
-                onClick={() =>
-                  document
-                    .getElementById('products')
-                    ?.scrollIntoView({
-                      behavior: 'smooth',
-                    })
-                }
-              >
-                Ürünleri Keşfet
-              </button>
-
-              <button
-                className="secondary-button"
-                onClick={() =>
-                  document
-                    .getElementById('categories')
-                    ?.scrollIntoView({
-                      behavior: 'smooth',
-                    })
-                }
-              >
-                Kategorilere Bak
-              </button>
-            </div>
+      <Storefront
+        products={products}
+        categories={categories ?? []}
+        categoriesLoading={categories === null}
+        bestsellers={bestsellers}
+        trending={trending}
+        loading={loading}
+        error={error}
+        imageUrl={productImage}
+        accountName={user?.firstName}
+        cartCount={cartItemCount}
+        onAccount={() => user ? setShowUserMenu(!showUserMenu) : openLogin()}
+        onCart={() => { setReviewingCheckout(false); void loadCart() }}
+        onOrders={loadOrders}
+        onAdd={handleAddToCart}
+        accountMenu={user && showUserMenu && (
+          <div className="user-menu">
+            <strong>{user.firstName} {user.lastName}</strong>
+            <span>{user.email}</span>
+            {user.role === 'admin' && <button type="button" onClick={() => {
+              setShowUserMenu(false)
+              setShowAdmin(true)
+            }}>Yönetim Paneli</button>}
+            <button type="button" className="logout-button" onClick={handleLogout}>Çıkış Yap</button>
           </div>
-        </section>
-
-        <section
-          id="products"
-          className="section"
-        >
-          <div className="section-heading">
-            <span>Ürünler</span>
-            <h2>Öne çıkan ürünler</h2>
-          </div>
-
-          {loading && (
-            <p>Ürünler yükleniyor...</p>
-          )}
-
-          {error && <p>{error}</p>}
-
-          {!loading && !error && (
-            <div className="product-grid">
-              {products.map((product) => (
-                <div
-                  className="product-card"
-                  key={product.id}
-                >
-                  <div className="product-image">
-                    {product.imageUrl ? (
-                      <img
-                        src={`${API_URL}${product.imageUrl}`}
-                        alt={product.name}
-                      />
-                    ) : (
-                      <span>
-                        Ürün görseli yok
-                      </span>
-                    )}
-                  </div>
-
-                  <h3>{product.name}</h3>
-
-                  <p>{product.description}</p>
-
-                  <strong>
-                    {formatPrice(product.price)}
-                  </strong>
-
-                  {product.category && (
-                    <small>
-                      {product.category.name}
-                    </small>
-                  )}
-
-                  <button
-                    onClick={() =>
-                      handleAddToCart(product.id)
-                    }
-                  >
-                    Sepete Ekle
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section
-          id="categories"
-          className="section"
-        >
-          <div className="section-heading">
-            <span>Kategoriler</span>
-            <h2>Ne arıyorsun?</h2>
-          </div>
-
-          <div className="category-grid">
-            <div className="category-card">
-              <h3>Elektronik</h3>
-              <p>
-                Teknoloji ürünlerini keşfet.
-              </p>
-            </div>
-
-            <div className="category-card">
-              <h3>Aksesuar</h3>
-              <p>
-                Günlük kullanım için ürünler.
-              </p>
-            </div>
-
-            <div className="category-card">
-              <h3>Yeni Ürünler</h3>
-              <p>
-                En yeni ürünlere göz at.
-              </p>
-            </div>
-          </div>
-        </section>
-      </main>
-
-      <footer id="about">
-        <strong>PROFESOR</strong>
-        <p>Modern alışveriş deneyimi.</p>
-      </footer>
+        )}
+      />
 
       {showLogin && (
         <div
@@ -776,6 +661,9 @@ function App() {
         >
           <div
             className="login-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="auth-title"
             onClick={(event) =>
               event.stopPropagation()
             }
@@ -783,6 +671,7 @@ function App() {
             <button
               type="button"
               className="login-close"
+              aria-label="Kapat"
               onClick={() =>
                 setShowLogin(false)
               }
@@ -794,14 +683,19 @@ function App() {
               PROFESOR
             </span>
 
-            <h2>Giriş Yap</h2>
+            <h2 id="auth-title">{register ? 'Hesap Oluştur' : 'Giriş Yap'}</h2>
 
-            <p className="login-description">
-              Hesabına giriş yaparak alışverişine
-              devam et.
-            </p>
+            {authNotice && <p className="login-description" role="status">{authNotice}</p>}
 
             <form onSubmit={handleLogin}>
+              {register && (
+                <>
+                  <label htmlFor="firstName">Ad</label>
+                  <input id="firstName" name="firstName" autoComplete="given-name" required />
+                  <label htmlFor="lastName">Soyad</label>
+                  <input id="lastName" name="lastName" autoComplete="family-name" required />
+                </>
+              )}
               <label htmlFor="email">
                 E-posta
               </label>
@@ -824,6 +718,8 @@ function App() {
               <input
                 id="password"
                 type="password"
+                autoComplete={register ? 'new-password' : 'current-password'}
+                minLength={register ? 8 : undefined}
                 value={password}
                 onChange={(event) =>
                   setPassword(event.target.value)
@@ -844,10 +740,18 @@ function App() {
                 disabled={loginLoading}
               >
                 {loginLoading
-                  ? 'Giriş yapılıyor...'
-                  : 'Giriş Yap'}
+                  ? 'Bekleyin…'
+                  : register ? 'Hesap Oluştur' : 'Giriş Yap'}
               </button>
             </form>
+            <button type="button" className="auth-switch" disabled={loginLoading} onClick={() => {
+              setRegister(!register)
+              setLoginError('')
+              setAuthNotice('')
+              setPassword('')
+            }}>
+              {register ? 'Zaten hesabım var' : 'Yeni hesap oluştur'}
+            </button>
           </div>
         </div>
       )}
@@ -861,6 +765,9 @@ function App() {
         >
           <aside
             className="cart-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cart-dialog-title"
             onClick={(event) =>
               event.stopPropagation()
             }
@@ -871,12 +778,13 @@ function App() {
                   PROFESOR
                 </span>
 
-                <h2>Sepetim</h2>
+                <h2 id="cart-dialog-title">{reviewingCheckout ? 'Sipariş özeti' : 'Sepetim'}</h2>
               </div>
 
               <button
                 type="button"
                 className="login-close"
+              aria-label="Kapat"
                 onClick={() =>
                   setShowCart(false)
                 }
@@ -890,7 +798,7 @@ function App() {
             )}
 
             {cartError && (
-              <p className="login-error">
+              <p className="login-error" role="alert">
                 {cartError}
               </p>
             )}
@@ -908,7 +816,40 @@ function App() {
                 </div>
               )}
 
-            {!cartLoading &&
+            {!cartLoading && reviewingCheckout && cartItems.length > 0 && (
+              <section className="checkout-review" aria-label="Sipariş içeriği">
+                <ul>
+                  {cartItems.map((item) => (
+                    <li key={item.id}>
+                      <div><strong>{item.product.name}</strong><small>{item.quantity} adet · {formatPrice(item.product.price)}</small></div>
+                      <strong>{formatPrice(Number(item.product.price) * item.quantity)}</strong>
+                    </li>
+                  ))}
+                </ul>
+                <div className="cart-summary"><span>Sipariş toplamı</span><strong>{formatPrice(cartTotal)}</strong></div>
+                <p>Bu adımda ödeme alınmaz.</p>
+                <form onSubmit={handleCheckout}>
+                  {deliveryRequired && (
+                    <fieldset className="checkout-delivery">
+                      <legend>Teslimat bilgileri</legend>
+                      <label>Ad soyad<input name="recipient" autoComplete="shipping name" required maxLength={150} /></label>
+                      <label>Telefon<input name="phone" type="tel" autoComplete="shipping tel" required minLength={7} maxLength={30} /></label>
+                      <div className="checkout-delivery-city">
+                        <label>İl<input name="city" autoComplete="shipping address-level1" required maxLength={80} /></label>
+                        <label>İlçe<input name="district" autoComplete="shipping address-level2" required maxLength={80} /></label>
+                      </div>
+                      <label>Açık adres<textarea name="address" autoComplete="shipping street-address" required maxLength={500} /></label>
+                    </fieldset>
+                  )}
+                  <button type="submit" className="checkout-button" disabled={checkoutLoading || hasUnavailableCartItem}>
+                    {checkoutLoading ? 'Sipariş oluşturuluyor…' : 'Siparişi Onayla'}
+                  </button>
+                </form>
+                <button type="button" className="checkout-back" disabled={checkoutLoading} onClick={() => { setReviewingCheckout(false); setCartError('') }}>Sepete dön</button>
+              </section>
+            )}
+
+            {!cartLoading && !reviewingCheckout &&
               cartItems.length > 0 && (
                 <>
                   <div className="cart-items">
@@ -920,7 +861,7 @@ function App() {
                         <div className="cart-item-image">
                           {item.product.imageUrl ? (
                             <img
-                              src={`${API_URL}${item.product.imageUrl}`}
+                              src={productImage(item.product.imageUrl)}
                               alt={item.product.name}
                             />
                           ) : (
@@ -932,6 +873,7 @@ function App() {
                           <h3>
                             {item.product.name}
                           </h3>
+                          {item.product.isActive === false && <small className="cart-unavailable">Satışta değil</small>}
 
                           <strong>
                             {formatPrice(
@@ -958,6 +900,7 @@ function App() {
 
                             <button
                               type="button"
+                              disabled={item.product.isActive === false}
                               onClick={() =>
                                 changeQuantity(
                                   item.product.id,
@@ -993,12 +936,14 @@ function App() {
                     </strong>
                   </div>
 
+                  {hasUnavailableCartItem && <p className="cart-unavailable">Sipariş vermek için satışta olmayan ürünü sepetten çıkar.</p>}
                   <button
                     type="button"
                     className="checkout-button"
-                    onClick={handleCheckout}
+                    onClick={() => { setReviewingCheckout(true); setCartError('') }}
+                    disabled={hasUnavailableCartItem}
                   >
-                    Siparişe Geç
+                    Siparişi İncele
                   </button>
                 </>
               )}
@@ -1031,6 +976,7 @@ function App() {
               <button
                 type="button"
                 className="login-close"
+              aria-label="Kapat"
                 onClick={() =>
                   setShowOrders(false)
                 }

@@ -22,3 +22,11 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local environment and database backups
+.env
+.env.*
+!.env.example
+*.dump
+*.backup
+*.sql.gz
