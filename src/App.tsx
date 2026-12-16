@@ -112,6 +112,8 @@ function App() {
   const [cartLoading, setCartLoading] = useState(false)
   const [checkoutLoading, setCheckoutLoading] = useState(false)
   const [deliveryRequired, setDeliveryRequired] = useState(false)
+  const [checkoutOptionsState, setCheckoutOptionsState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [checkoutOptionsRevision, setCheckoutOptionsRevision] = useState(0)
   const [reviewingCheckout, setReviewingCheckout] = useState(false)
   const [cartError, setCartError] = useState('')
 
@@ -122,14 +124,22 @@ function App() {
 
   useEffect(() => {
     const controller = new AbortController()
+    setCheckoutOptionsState('loading')
     fetch(API_URL + '/v1/order/checkout-options', { signal: controller.signal })
-      .then((response) => response.ok ? response.json() : null)
-      .then((result) => {
-        if (!controller.signal.aborted) setDeliveryRequired(result?.data?.deliveryRequired === true)
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Teslimat seçenekleri alınamadı.')
+        const result = await response.json()
+        if (typeof result?.data?.deliveryRequired !== 'boolean') throw new Error('Teslimat seçenekleri geçersiz.')
+        if (!controller.signal.aborted) {
+          setDeliveryRequired(result.data.deliveryRequired)
+          setCheckoutOptionsState('ready')
+        }
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!controller.signal.aborted) setCheckoutOptionsState('error')
+      })
     return () => controller.abort()
-  }, [])
+  }, [checkoutOptionsRevision])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -486,7 +496,7 @@ function App() {
     const delivery = deliveryRequired ? Object.fromEntries(
       [...new FormData(event.currentTarget)].map(([key, value]) => [key, String(value).trim()]),
     ) : undefined
-    if (checkoutLoading || !reviewingCheckout || !cartItems.length || hasUnavailableCartItem) return
+    if (checkoutLoading || checkoutOptionsState !== 'ready' || !reviewingCheckout || !cartItems.length || hasUnavailableCartItem) return
     const token = getToken()
 
     if (!token) {
@@ -829,7 +839,14 @@ function App() {
                 <div className="cart-summary"><span>Sipariş toplamı</span><strong>{formatPrice(cartTotal)}</strong></div>
                 <p>Bu adımda ödeme alınmaz.</p>
                 <form onSubmit={handleCheckout}>
-                  {deliveryRequired && (
+                  {checkoutOptionsState === 'loading' && <p role="status">Teslimat seçenekleri yükleniyor…</p>}
+                  {checkoutOptionsState === 'error' && (
+                    <div className="checkout-options-error">
+                      <p role="alert">Teslimat seçenekleri yüklenemedi.</p>
+                      <button type="button" className="checkout-back" onClick={() => { setCheckoutOptionsState('loading'); setCheckoutOptionsRevision((revision) => revision + 1) }}>Tekrar dene</button>
+                    </div>
+                  )}
+                  {checkoutOptionsState === 'ready' && deliveryRequired && (
                     <fieldset className="checkout-delivery">
                       <legend>Teslimat bilgileri</legend>
                       <label>Ad soyad<input name="recipient" autoComplete="shipping name" required maxLength={150} /></label>
@@ -841,7 +858,7 @@ function App() {
                       <label>Açık adres<textarea name="address" autoComplete="shipping street-address" required maxLength={500} /></label>
                     </fieldset>
                   )}
-                  <button type="submit" className="checkout-button" disabled={checkoutLoading || hasUnavailableCartItem}>
+                  <button type="submit" className="checkout-button" disabled={checkoutLoading || checkoutOptionsState !== 'ready' || hasUnavailableCartItem}>
                     {checkoutLoading ? 'Sipariş oluşturuluyor…' : 'Siparişi Onayla'}
                   </button>
                 </form>
@@ -940,7 +957,12 @@ function App() {
                   <button
                     type="button"
                     className="checkout-button"
-                    onClick={() => { setReviewingCheckout(true); setCartError('') }}
+                    onClick={() => {
+                      setCheckoutOptionsState('loading')
+                      setCheckoutOptionsRevision((revision) => revision + 1)
+                      setReviewingCheckout(true)
+                      setCartError('')
+                    }}
                     disabled={hasUnavailableCartItem}
                   >
                     Siparişi İncele
