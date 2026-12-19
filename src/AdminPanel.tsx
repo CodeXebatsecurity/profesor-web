@@ -3,6 +3,8 @@ import type { Product } from './App'
 import type { Category } from './Storefront'
 import { formatPrice } from './formatPrice'
 import { normalizeCatalogSearch } from './catalogSearch'
+import { AdminSellerApplications } from './AdminSellerApplications'
+import { AdminSellerAssignment } from './AdminSellerAssignment'
 import './AdminPanel.css'
 
 type Delivery = { recipient: string; phone: string; city: string; district: string; address: string }
@@ -12,12 +14,13 @@ type Props = {
   apiUrl: string
   token: string
   deliveryEnabled: boolean
+  sellerPortalEnabled: boolean
   products: Product[]
   categories: Category[]
   onCatalogChange: () => void
   onClose: () => void
 }
-type Tab = 'products' | 'categories' | 'orders'
+type Tab = 'products' | 'categories' | 'orders' | 'seller-applications'
 
 const statuses: Record<string, string> = {
   pending: 'Beklemede',
@@ -90,7 +93,7 @@ function OrderDeliveryDetails({ apiUrl, token, orderId }: { apiUrl: string; toke
   )
 }
 
-export function AdminPanel({ apiUrl, token, deliveryEnabled, products, categories, onCatalogChange, onClose }: Props) {
+export function AdminPanel({ apiUrl, token, deliveryEnabled, sellerPortalEnabled, products, categories, onCatalogChange, onClose }: Props) {
   const [tab, setTab] = useState<Tab>('products')
   const [selected, setSelected] = useState('')
   const [recordQuery, setRecordQuery] = useState('')
@@ -244,13 +247,14 @@ export function AdminPanel({ apiUrl, token, deliveryEnabled, products, categorie
         <button type="button" className="store-more" onClick={onClose}>Mağazaya dön</button>
       </header>
       <nav className="admin-nav" aria-label="Yönetim">
-        {([['products', 'Ürünler'], ['categories', 'Kategoriler'], ['orders', 'Siparişler']] as const).map(([key, label]) => (
+        {([['products', 'Ürünler'], ['categories', 'Kategoriler'], ['orders', 'Siparişler'], ['seller-applications', 'Satıcı Başvuruları']] as const).filter(([key]) => key !== 'seller-applications' || sellerPortalEnabled).map(([key, label]) => (
           <button key={key} type="button" aria-pressed={tab === key} disabled={saving} onClick={() => switchTab(key)}>{label}</button>
         ))}
       </nav>
-      {pageError && <p className="store-state" role="alert">{pageError}<button type="button" onClick={() => setReload((value) => value + 1)}>Tekrar dene</button></p>}
-      {!result && pageLoading && <p className="store-state" role="status">Yönetici erişimi doğrulanıyor…</p>}
-      {result && tab !== 'orders' && (
+      {tab !== 'seller-applications' && pageError && <p className="store-state" role="alert">{pageError}<button type="button" onClick={() => setReload((value) => value + 1)}>Tekrar dene</button></p>}
+      {tab !== 'seller-applications' && !result && pageLoading && <p className="store-state" role="status">Yönetici erişimi doğrulanıyor…</p>}
+      {tab === 'seller-applications' && sellerPortalEnabled && <AdminSellerApplications apiUrl={apiUrl} token={token} />}
+      {result && (tab === 'products' || tab === 'categories') && (
         <section className="admin-card">
           <label htmlFor="admin-record-search">{tab === 'products' ? 'Ürün ara' : 'Kategori ara'}</label>
           <input
@@ -310,6 +314,8 @@ export function AdminPanel({ apiUrl, token, deliveryEnabled, products, categorie
               <button type="submit" className="store-primary" disabled={saving}>{category ? 'Kategoriyi güncelle' : 'Kategori ekle'}</button>
             </form>
           )}
+          {tab === 'products' && sellerPortalEnabled && product && <AdminSellerAssignment key={product.id}
+            apiUrl={apiUrl} token={token} productId={product.id} saving={saving} onSavingChange={setSaving} />}
         </section>
       )}
       {result && tab === 'orders' && (

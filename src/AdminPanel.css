@@ -42,3 +42,15 @@
 .admin-delivery { grid-column: 1 / -1; color: var(--muted); }
 .admin-delivery summary { width: fit-content; cursor: pointer; color: var(--gold); }
 .admin-delivery address { margin-top: 8px; font-style: normal; white-space: pre-wrap; }
+
+.admin-seller-assignment { min-width: 0; border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 12px; }
+.admin-seller-assignment h3, .admin-seller-assignment p { margin: 0; }
+.admin-seller-assignment .assignment-refresh { margin: 0; min-height: 44px; }
+.admin-seller-assignment :is(input, select, button) { min-height: 44px; }
+.assignment-details { display: grid; gap: 12px; margin: 0; }
+.assignment-details div { display: grid; gap: 4px; }
+.assignment-details dt { color: var(--muted); font-size: .86rem; }
+.assignment-details dd { margin: 0; overflow-wrap: anywhere; }
+.admin-seller-assignment .assignment-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.assignment-form p, .assignment-form button { grid-column: 1 / -1; }
+@media (max-width: 540px) { .admin-seller-assignment .assignment-form { grid-template-columns: 1fr; } .assignment-form button { width: 100%; } }

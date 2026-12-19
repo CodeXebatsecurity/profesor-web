@@ -395,4 +395,7 @@ button {
 .checkout-delivery label { display: grid; gap: 4px; margin-bottom: 8px; min-width: 0; font-size: .86rem; }
 .checkout-delivery :is(input, textarea) { width: 100%; padding: 8px; color: inherit; border: 1px solid #cfc5b7; border-radius: 6px; font: inherit; }
 .checkout-delivery textarea { resize: vertical; min-height: 65px; }
+.checkout-delivery [aria-invalid="true"] { border-color: #a02626; }
+.delivery-field-error { color: #a02626; font-size: .82rem; }
+.delivery-field-error:empty { margin: -4px 0 0; }
 .checkout-delivery-city { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

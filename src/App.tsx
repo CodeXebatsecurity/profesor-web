@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import { Storefront, type Category } from './Storefront'
 import { formatPrice } from './formatPrice'
 import { AdminPanel } from './AdminPanel'
+import { SellerPanel } from './SellerPanel'
+import { SellerApplication } from './SellerApplication'
+import { validateDeliveryPhone, validateDeliveryAddress } from './deliveryValidation'
 import './App.css'
 import './Storefront.css'
 
@@ -48,6 +51,7 @@ type User = {
   lastName: string
   email: string
   role: string
+  sellerPortalEnabled?: boolean
   createdAt: string
 }
 
@@ -89,6 +93,8 @@ const getOrderStatusLabel = (status: string) => {
 function App() {
   const [catalogRevision, setCatalogRevision] = useState(0)
   const [showAdmin, setShowAdmin] = useState(false)
+  const [showSeller, setShowSeller] = useState(false)
+  const [showApplication, setShowApplication] = useState(false)
   const [products, setProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<Category[] | null>(null)
   const [bestsellers, setBestsellers] = useState<number[]>([])
@@ -115,12 +121,18 @@ function App() {
   const [checkoutOptionsState, setCheckoutOptionsState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [checkoutOptionsRevision, setCheckoutOptionsRevision] = useState(0)
   const [reviewingCheckout, setReviewingCheckout] = useState(false)
+  const [deliveryErrors, setDeliveryErrors] = useState({ phone: '', address: '' })
   const [cartError, setCartError] = useState('')
 
   const [orders, setOrders] = useState<Order[]>([])
   const [showOrders, setShowOrders] = useState(false)
   const [ordersLoading, setOrdersLoading] = useState(false)
   const [ordersError, setOrdersError] = useState('')
+
+  const updateDeliveryError = (field: 'phone' | 'address', value: string) => {
+    const message = field === 'phone' ? validateDeliveryPhone(value) : validateDeliveryAddress(value)
+    setDeliveryErrors((errors) => ({ ...errors, [field]: message }))
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -195,7 +207,7 @@ function App() {
 
     if (!token) {
       setUser(null)
-      return
+      return null
     }
 
     try {
@@ -213,12 +225,14 @@ function App() {
       if (!response.ok) {
         localStorage.removeItem('accessToken')
         setUser(null)
-        return
+        return null
       }
 
       setUser(result.data)
+      return result.data as User
     } catch {
       setUser(null)
+      return null
     }
   }
 
@@ -317,6 +331,8 @@ function App() {
     setShowOrders(false)
     setShowUserMenu(false)
     setShowAdmin(false)
+    setShowSeller(false)
+    setShowApplication(false)
 
     alert('Çıkış yapıldı.')
   }
@@ -497,6 +513,14 @@ function App() {
       [...new FormData(event.currentTarget)].map(([key, value]) => [key, String(value).trim()]),
     ) : undefined
     if (checkoutLoading || checkoutOptionsState !== 'ready' || !reviewingCheckout || !cartItems.length || hasUnavailableCartItem) return
+    if (delivery) {
+      const errors = {
+        phone: validateDeliveryPhone(delivery.phone ?? ''),
+        address: validateDeliveryAddress(delivery.address ?? ''),
+      }
+      setDeliveryErrors(errors)
+      if (errors.phone || errors.address) return
+    }
     const token = getToken()
 
     if (!token) {
@@ -620,11 +644,31 @@ function App() {
   )
 
   const adminToken = showAdmin && user?.role === 'admin' ? getToken() : null
+  const sellerToken = showSeller && user?.sellerPortalEnabled && user.role === 'seller' ? getToken() : null
+  const applicationToken = showApplication && user?.sellerPortalEnabled && (user.role === 'customer' || user.role === 'seller') ? getToken() : null
+  if (applicationToken) {
+    return <div className="app"><SellerApplication apiUrl={API_URL} token={applicationToken} isSeller={user?.role === 'seller'}
+      onClose={() => setShowApplication(false)}
+      onOpenSeller={async () => {
+        const currentUser = await loadCurrentUser()
+        if (currentUser?.role !== 'seller' || !currentUser.sellerPortalEnabled) throw new Error('Satıcı erişimi henüz etkin değil. Durumu yenileyip tekrar deneyin.')
+        setShowApplication(false)
+        setShowSeller(true)
+      }}
+    /></div>
+  }
+  if (sellerToken) {
+    return <div className="app"><SellerPanel apiUrl={API_URL} token={sellerToken}
+      onClose={() => setShowSeller(false)}
+      onCatalogChange={() => setCatalogRevision((revision) => revision + 1)}
+    /></div>
+  }
   if (adminToken) {
     return <div className="app"><AdminPanel
       apiUrl={API_URL}
       token={adminToken}
       deliveryEnabled={deliveryRequired}
+      sellerPortalEnabled={Boolean(user?.sellerPortalEnabled)}
       products={products}
       categories={categories ?? []}
       onClose={() => setShowAdmin(false)}
@@ -657,6 +701,14 @@ function App() {
               setShowUserMenu(false)
               setShowAdmin(true)
             }}>Yönetim Paneli</button>}
+            {user.sellerPortalEnabled && user.role === 'seller' && <button type="button" onClick={() => {
+              setShowUserMenu(false)
+              setShowSeller(true)
+            }}>Satıcı Paneli</button>}
+            {user.sellerPortalEnabled && (user.role === 'customer' || user.role === 'seller') && <button type="button" onClick={() => {
+              setShowUserMenu(false)
+              setShowApplication(true)
+            }}>{user.role === 'seller' ? 'Satıcı Başvuru Durumu' : 'Satıcı Başvurusu'}</button>}
             <button type="button" className="logout-button" onClick={handleLogout}>Çıkış Yap</button>
           </div>
         )}
@@ -850,12 +902,34 @@ function App() {
                     <fieldset className="checkout-delivery">
                       <legend>Teslimat bilgileri</legend>
                       <label>Ad soyad<input name="recipient" autoComplete="shipping name" required maxLength={150} /></label>
-                      <label>Telefon<input name="phone" type="tel" autoComplete="shipping tel" required minLength={7} maxLength={30} /></label>
+                      <label>
+                        Telefon
+                        <input
+                          name="phone" type="tel" autoComplete="shipping tel" required minLength={7} maxLength={30}
+                          aria-invalid={Boolean(deliveryErrors.phone)} aria-describedby="delivery-phone-error"
+                          aria-label="Telefon"
+                          onChange={(event) => updateDeliveryError('phone', event.currentTarget.value)}
+                          onBlur={(event) => updateDeliveryError('phone', event.currentTarget.value)}
+                          onInvalid={(event) => updateDeliveryError('phone', event.currentTarget.value)}
+                        />
+                        <span id="delivery-phone-error" className="delivery-field-error" aria-live="polite">{deliveryErrors.phone}</span>
+                      </label>
                       <div className="checkout-delivery-city">
                         <label>İl<input name="city" autoComplete="shipping address-level1" required maxLength={80} /></label>
                         <label>İlçe<input name="district" autoComplete="shipping address-level2" required maxLength={80} /></label>
                       </div>
-                      <label>Açık adres<textarea name="address" autoComplete="shipping street-address" required maxLength={500} /></label>
+                      <label>
+                        Açık adres
+                        <textarea
+                          name="address" autoComplete="shipping street-address" required maxLength={500}
+                          aria-invalid={Boolean(deliveryErrors.address)} aria-describedby="delivery-address-error"
+                          aria-label="Açık adres"
+                          onChange={(event) => updateDeliveryError('address', event.currentTarget.value)}
+                          onBlur={(event) => updateDeliveryError('address', event.currentTarget.value)}
+                          onInvalid={(event) => updateDeliveryError('address', event.currentTarget.value)}
+                        />
+                        <span id="delivery-address-error" className="delivery-field-error" aria-live="polite">{deliveryErrors.address}</span>
+                      </label>
                     </fieldset>
                   )}
                   <button type="submit" className="checkout-button" disabled={checkoutLoading || checkoutOptionsState !== 'ready' || hasUnavailableCartItem}>
@@ -958,6 +1032,7 @@ function App() {
                     type="button"
                     className="checkout-button"
                     onClick={() => {
+                      setDeliveryErrors({ phone: '', address: '' })
                       setCheckoutOptionsState('loading')
                       setCheckoutOptionsRevision((revision) => revision + 1)
                       setReviewingCheckout(true)
