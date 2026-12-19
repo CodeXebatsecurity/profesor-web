@@ -15,6 +15,7 @@ export type Product = {
   price: string
   imageUrl: string | null
   isActive: boolean
+  stock?: number
   category?: Category | null
 }
 
@@ -405,6 +406,7 @@ function App() {
       const result = await response.json()
 
       if (!response.ok) {
+        if (response.status === 409) setCatalogRevision((revision) => revision + 1)
         throw new Error(
           result?.message ||
             result?.error?.message ||
@@ -449,6 +451,10 @@ function App() {
       const result = await response.json()
 
       if (!response.ok) {
+        if (response.status === 409) {
+          await loadCart()
+          setCatalogRevision((revision) => revision + 1)
+        }
         throw new Error(
           result?.message ||
             result?.error?.message ||
@@ -556,6 +562,7 @@ function App() {
         if (response.status === 409) {
           await loadCart(false)
           setReviewingCheckout(false)
+          setCatalogRevision((revision) => revision + 1)
         }
         throw new Error(
           result?.message ||
@@ -569,6 +576,7 @@ function App() {
       setCart(null)
       setReviewingCheckout(false)
       setShowCart(false)
+      setCatalogRevision((revision) => revision + 1)
 
       alert(
         `Sipariş başarıyla oluşturuldu. Sipariş No: ${
@@ -627,7 +635,7 @@ function App() {
   }
 
   const cartItems = cart?.items ?? []
-  const hasUnavailableCartItem = cartItems.some((item) => item.product.isActive === false)
+  const hasUnavailableCartItem = cartItems.some((item) => item.product.isActive === false || (item.product.stock !== undefined && item.quantity > item.product.stock))
 
   const cartTotal = cartItems.reduce(
     (total, item) =>
@@ -965,6 +973,7 @@ function App() {
                             {item.product.name}
                           </h3>
                           {item.product.isActive === false && <small className="cart-unavailable">Satışta değil</small>}
+                          {item.product.stock !== undefined && item.quantity > item.product.stock && <small className="cart-unavailable">Yeterli stok yok ({item.product.stock} adet kaldı)</small>}
 
                           <strong>
                             {formatPrice(
@@ -991,7 +1000,7 @@ function App() {
 
                             <button
                               type="button"
-                              disabled={item.product.isActive === false}
+                              disabled={item.product.isActive === false || (item.product.stock !== undefined && item.quantity >= item.product.stock)}
                               onClick={() =>
                                 changeQuantity(
                                   item.product.id,
@@ -1027,7 +1036,7 @@ function App() {
                     </strong>
                   </div>
 
-                  {hasUnavailableCartItem && <p className="cart-unavailable">Sipariş vermek için satışta olmayan ürünü sepetten çıkar.</p>}
+                  {hasUnavailableCartItem && <p className="cart-unavailable">Sipariş vermek için satışta olmayan ürünleri çıkarın veya adetlerini güncel stoka göre azaltın.</p>}
                   <button
                     type="button"
                     className="checkout-button"

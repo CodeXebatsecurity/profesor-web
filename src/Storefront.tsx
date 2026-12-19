@@ -92,7 +92,8 @@ function ProductCard({ product, imageUrl, favorite, onFavorite, onAdd }: Product
         {product.category && <span>{product.category.name}</span>}
         <h3><a className="store-product-link" href={'#urun-' + product.id}>{product.name}</a></h3>
         <p>{product.description}</p>
-        <div className="store-product-bottom"><strong>{formatPrice(product.price)}</strong><button type="button" aria-label={product.name + ' sepete ekle'} onClick={() => onAdd(product.id)}><Icon name="bag" /></button></div>
+        {product.stock === 0 && <small className="store-stock-out">Stokta yok</small>}
+        <div className="store-product-bottom"><strong>{formatPrice(product.price)}</strong><button type="button" disabled={product.stock === 0} aria-label={product.name + ' sepete ekle'} onClick={() => onAdd(product.id)}><Icon name="bag" /></button></div>
       </div>
     </article>
   )
@@ -305,7 +306,7 @@ export function Storefront(props: StorefrontProps) {
                 <h1 id="product-title">{selectedProduct.name}</h1>
                 <strong className="detail-price">{formatPrice(selectedProduct.price)}</strong>
                 <div className="detail-actions">
-                  <button type="button" className="store-primary" onClick={() => onAdd(selectedProduct.id)}><Icon name="bag" /> Sepete Ekle</button>
+                  <button type="button" className="store-primary" disabled={selectedProduct.stock === 0} onClick={() => onAdd(selectedProduct.id)}><Icon name="bag" /> {selectedProduct.stock === 0 ? 'Stokta yok' : 'Sepete Ekle'}</button>
                   <button type="button" className="detail-favorite" aria-pressed={favorites.includes(selectedProduct.id)} onClick={() => toggleFavorite(selectedProduct.id)}>
                     <Icon name="heart" /> {favorites.includes(selectedProduct.id) ? 'Favorilerde' : 'Favoriye Ekle'}
                   </button>

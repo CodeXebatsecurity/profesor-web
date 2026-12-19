@@ -78,6 +78,8 @@
 .store-product-bottom { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 12px; }
 .store-product-bottom strong { color: #ffbf65; font-size: clamp(.94rem, 1.65vw, 1.24rem); }
 .store-product-bottom button:hover { background: #56361c; }
+.store-product-bottom button:disabled, .detail-actions .store-primary:disabled { opacity: .55; cursor: not-allowed; }
+.store-stock-out { display: block; margin-top: 8px; color: #ffb5a6; }
 .store-feature { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 34px 0; padding: 24px; border: 1px solid #5c3b20; border-radius: 12px; background: linear-gradient(110deg, #291a10, #151310 67%, #322015); }
 .store-feature p { margin-top: 6px; color: #cfbca8; }
 .store-footer { border-top: 1px solid var(--line); padding: 26px 0 32px; }
